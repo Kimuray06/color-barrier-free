@@ -59,7 +59,7 @@ def get_ai_advice(image_pil):
     prompt = "この画像について、P型・D型色覚の人にとって見づらい配色の有無と、デザイナー向けの具体的な改善アドバイス（フチ線や明度調整など）を100文字程度で出力してください。"
     try:
         response = client.models.generate_content(
-            model='gemini-2.5-flash',
+            model='gemini-3.8-flash',
             contents=[image_pil, prompt]
         )
         return response.text
