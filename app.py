@@ -10,18 +10,16 @@ from google import genai
 # ---------------------------------------------------------
 st.set_page_config(page_title="色バリアフリーチェック", layout="centered")
 
-
-
 # ---------------------------------------------------------
-# 3. Gemini APIの初期化
+# 2. Gemini APIの初期化
 # ---------------------------------------------------------
 if "GEMINI_API_KEY" not in os.environ:
-    os.environ["GEMINI_API_KEY"] = "DUMMY_KEY" # ダミー文字に変更
+    os.environ["GEMINI_API_KEY"] = "DUMMY_KEY"  # ダミー文字に変更
 
 client = genai.Client()
 
 # ---------------------------------------------------------
-# 4. Machadoのシミュレーション関数
+# 3. Machadoのシミュレーション関数
 # ---------------------------------------------------------
 def simulate_cvd(img_np, mode='deuteranopia'):
     rgb2lms = np.array([
@@ -31,13 +29,13 @@ def simulate_cvd(img_np, mode='deuteranopia'):
     ])
     lms2rgb = np.linalg.inv(rgb2lms)
     
-    if mode == 'protanopia': # P型
+    if mode == 'protanopia':  # P型
         sim_mat = np.array([
             [0, 2.02344, -2.52581],
             [0, 1, 0],
             [0, 0, 1]
         ])
-    else: # D型
+    else:  # D型
         sim_mat = np.array([
             [1, 0, 0],
             [0.494207, 0, 1.24827],
@@ -53,10 +51,14 @@ def simulate_cvd(img_np, mode='deuteranopia'):
     return (rgb_sim * 255).astype(np.uint8)
 
 # ---------------------------------------------------------
-# 5. Gemini APIからアドバイスを取得する関数
+# 4. Gemini APIからアドバイスを取得する関数
 # ---------------------------------------------------------
-def get_ai_advice(image_pil):
-    prompt = "この画像について、P型・D型色覚の人にとって見づらい配色の有無と、デザイナー向けの具体的な改善アドバイス（フチ線や明度調整など）を100文字程度で出力してください。"
+def get_ai_advice(image_pil, focus_point="全体的な配色と視認性"):
+    prompt = (
+        f"この画像について、P型・D型色覚の人にとって見づらい配色の有無と、"
+        f"「{focus_point}」を意識したデザイナー向けの具体的な改善アドバイス"
+        f"（フチ線や明度調整など）を100文字程度で出力してください。"
+    )
     try:
         response = client.models.generate_content(
             model='gemini-3.8-flash',
@@ -67,14 +69,20 @@ def get_ai_advice(image_pil):
         return f"AIアドバイスの取得中にエラーが発生しました: {e}"
 
 # ---------------------------------------------------------
-# 6. Streamlit メイン画面レイアウト
+# 5. Streamlit メイン画面レイアウト
 # ---------------------------------------------------------
 st.title("🎨 色バリアフリーチェック")
-st.write("画像をアップロードして、色覚ごとの見え方とAIアドバイスを確認できます。")
+st.write("画像をアップロードして、色覚ごとの見え方を確認できます。必要なときだけAIアドバイスを取得できます。")
 
 uploaded_file = st.file_uploader("チェックしたい画像を選択", type=["png", "jpg", "jpeg"])
 
 if uploaded_file is not None:
+    # 新しい画像がアップロードされたら、前回のAIアドバイスをクリア
+    file_id = f"{uploaded_file.name}_{uploaded_file.size}"
+    if st.session_state.get("current_file_id") != file_id:
+        st.session_state["current_file_id"] = file_id
+        st.session_state["ai_advice"] = None
+
     image = Image.open(uploaded_file).convert("RGB")
     img_np = np.array(image)
     
@@ -84,9 +92,6 @@ if uploaded_file is not None:
         
         p_img = Image.fromarray(p_img_np)
         d_img = Image.fromarray(d_img_np)
-    
-    with st.spinner("AIアドバイスを生成中..."):
-        ai_advice = get_ai_advice(image)
     
     # 3つのタブ（元画像・P型・D型）を作成
     tab0, tab1, tab2 = st.tabs(["🖼️ 元画像", "👁️ P型シミュレーション", "👁️ D型シミュレーション"])
@@ -98,9 +103,22 @@ if uploaded_file is not None:
     with tab1:
         st.subheader("P型（赤が見えにくい）")
         st.image(p_img, caption="P型シミュレーション画像", use_container_width=True)
-        st.info(f"💡 **AI改善アドバイス**\n\n{ai_advice}")
 
     with tab2:
         st.subheader("D型（緑が見えにくい）")
         st.image(d_img, caption="D型シミュレーション画像", use_container_width=True)
-        st.info(f"💡 **AI改善アドバイス**\n\n{ai_advice}")
+
+    st.divider()
+    st.subheader("🤖 AIデザインアドバイス（必要なときのみ実行）")
+
+    focus_point = st.selectbox(
+        "重視するチェック観点",
+        ["全体的な配色と視認性", "文字やラベルの見やすさ", "グラフ・図形の区別しやすさ"]
+    )
+
+    if st.button("✨ AIアドバイスを取得する", type="primary"):
+        with st.spinner("AIアドバイスを生成中..."):
+            st.session_state["ai_advice"] = get_ai_advice(image, focus_point=focus_point)
+
+    if st.session_state.get("ai_advice"):
+        st.info(f"💡 **AI改善アドバイス**\n\n{st.session_state['ai_advice']}")
